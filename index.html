@@ -1,0 +1,373 @@
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+
+const FightingGame = () => {
+  const containerRef = useRef(null);
+  const [player1HP, setPlayer1HP] = useState(100);
+  const [player2HP, setPlayer2HP] = useState(100);
+  const [winner, setWinner] = useState(null);
+  const gameStateRef = useRef({
+    player1: { x: -3, y: 0, vx: 0, vy: 0, onGround: true, attacking: false, blocking: false },
+    player2: { x: 3, y: 0, vx: 0, vy: 0, onGround: true, attacking: false, blocking: false },
+    keys: {},
+    attackCooldown1: 0,
+    attackCooldown2: 0
+  });
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a1a2e);
+    scene.fog = new THREE.Fog(0x1a1a2e, 10, 50);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 3, 12);
+    camera.lookAt(0, 1, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    containerRef.current.appendChild(renderer.domElement);
+
+    // 조명
+    const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
+    scene.add(ambientLight);
+
+    const mainLight = new THREE.DirectionalLight(0xffffff, 1);
+    mainLight.position.set(5, 10, 5);
+    mainLight.castShadow = true;
+    mainLight.shadow.mapSize.width = 2048;
+    mainLight.shadow.mapSize.height = 2048;
+    mainLight.shadow.camera.near = 0.5;
+    mainLight.shadow.camera.far = 50;
+    mainLight.shadow.camera.left = -20;
+    mainLight.shadow.camera.right = 20;
+    mainLight.shadow.camera.top = 20;
+    mainLight.shadow.camera.bottom = -20;
+    scene.add(mainLight);
+
+    const fillLight = new THREE.PointLight(0x4466ff, 0.5);
+    fillLight.position.set(-5, 5, 5);
+    scene.add(fillLight);
+
+    const backLight = new THREE.PointLight(0xff4466, 0.5);
+    backLight.position.set(5, 5, -5);
+    scene.add(backLight);
+
+    // 바닥
+    const groundGeo = new THREE.PlaneGeometry(30, 30);
+    const groundMat = new THREE.MeshStandardMaterial({ 
+      color: 0x0f3460,
+      roughness: 0.8,
+      metalness: 0.2
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // 그리드
+    const gridHelper = new THREE.GridHelper(30, 30, 0x16213e, 0x16213e);
+    scene.add(gridHelper);
+
+    // 플레이어 1 (빨강)
+    const p1Group = new THREE.Group();
+    const p1Body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.8, 1.6, 0.6),
+      new THREE.MeshStandardMaterial({ color: 0xff0844, roughness: 0.4, metalness: 0.6 })
+    );
+    p1Body.position.y = 0.8;
+    p1Body.castShadow = true;
+    p1Group.add(p1Body);
+
+    const p1Head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.35, 16, 16),
+      new THREE.MeshStandardMaterial({ color: 0xff6b9d, roughness: 0.3, metalness: 0.7 })
+    );
+    p1Head.position.y = 1.95;
+    p1Head.castShadow = true;
+    p1Group.add(p1Head);
+
+    const p1ArmL = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.8, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0xff0844, roughness: 0.4, metalness: 0.6 })
+    );
+    p1ArmL.position.set(-0.5, 1.2, 0);
+    p1ArmL.castShadow = true;
+    p1Group.add(p1ArmL);
+
+    const p1ArmR = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.8, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0xff0844, roughness: 0.4, metalness: 0.6 })
+    );
+    p1ArmR.position.set(0.5, 1.2, 0);
+    p1ArmR.castShadow = true;
+    p1Group.add(p1ArmR);
+
+    p1Group.position.x = gameStateRef.current.player1.x;
+    scene.add(p1Group);
+
+    // 플레이어 2 (파랑)
+    const p2Group = new THREE.Group();
+    const p2Body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.8, 1.6, 0.6),
+      new THREE.MeshStandardMaterial({ color: 0x00d9ff, roughness: 0.4, metalness: 0.6 })
+    );
+    p2Body.position.y = 0.8;
+    p2Body.castShadow = true;
+    p2Group.add(p2Body);
+
+    const p2Head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.35, 16, 16),
+      new THREE.MeshStandardMaterial({ color: 0x6bddff, roughness: 0.3, metalness: 0.7 })
+    );
+    p2Head.position.y = 1.95;
+    p2Head.castShadow = true;
+    p2Group.add(p2Head);
+
+    const p2ArmL = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.8, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0x00d9ff, roughness: 0.4, metalness: 0.6 })
+    );
+    p2ArmL.position.set(-0.5, 1.2, 0);
+    p2ArmL.castShadow = true;
+    p2Group.add(p2ArmL);
+
+    const p2ArmR = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.8, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0x00d9ff, roughness: 0.4, metalness: 0.6 })
+    );
+    p2ArmR.position.set(0.5, 1.2, 0);
+    p2ArmR.castShadow = true;
+    p2Group.add(p2ArmR);
+
+    p2Group.position.x = gameStateRef.current.player2.x;
+    scene.add(p2Group);
+
+    // 파티클 시스템
+    const particlesGeo = new THREE.BufferGeometry();
+    const particlesCnt = 100;
+    const posArray = new Float32Array(particlesCnt * 3);
+    for(let i = 0; i < particlesCnt * 3; i++) {
+      posArray[i] = (Math.random() - 0.5) * 20;
+    }
+    particlesGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+    const particlesMat = new THREE.PointsMaterial({
+      size: 0.05,
+      color: 0x4466ff,
+      transparent: true,
+      opacity: 0.6
+    });
+    const particlesMesh = new THREE.Points(particlesGeo, particlesMat);
+    scene.add(particlesMesh);
+
+    // 키 입력
+    const handleKeyDown = (e) => {
+      gameStateRef.current.keys[e.key.toLowerCase()] = true;
+    };
+    const handleKeyUp = (e) => {
+      gameStateRef.current.keys[e.key.toLowerCase()] = false;
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+
+    // 게임 로직
+    const checkCollision = (p1, p2) => {
+      const distance = Math.abs(p1.x - p2.x);
+      return distance < 1.5;
+    };
+
+    let animationId;
+    const animate = () => {
+      animationId = requestAnimationFrame(animate);
+
+      const state = gameStateRef.current;
+      const keys = state.keys;
+
+      // 쿨다운 감소
+      if (state.attackCooldown1 > 0) state.attackCooldown1--;
+      if (state.attackCooldown2 > 0) state.attackCooldown2--;
+
+      // 플레이어 1 (WASD + F)
+      if (keys['a']) state.player1.vx = -0.15;
+      else if (keys['d']) state.player1.vx = 0.15;
+      else state.player1.vx *= 0.8;
+
+      if (keys['w'] && state.player1.onGround) {
+        state.player1.vy = 0.3;
+        state.player1.onGround = false;
+      }
+
+      state.player1.blocking = keys['s'];
+
+      if (keys['f'] && state.attackCooldown1 === 0) {
+        state.player1.attacking = true;
+        state.attackCooldown1 = 30;
+        p1ArmR.position.z = 0.5;
+        setTimeout(() => {
+          state.player1.attacking = false;
+          p1ArmR.position.z = 0;
+        }, 200);
+
+        if (checkCollision(state.player1, state.player2) && !state.player2.blocking) {
+          setPlayer2HP(prev => Math.max(0, prev - 10));
+        }
+      }
+
+      // 플레이어 2 (화살표 + Enter)
+      if (keys['arrowleft']) state.player2.vx = -0.15;
+      else if (keys['arrowright']) state.player2.vx = 0.15;
+      else state.player2.vx *= 0.8;
+
+      if (keys['arrowup'] && state.player2.onGround) {
+        state.player2.vy = 0.3;
+        state.player2.onGround = false;
+      }
+
+      state.player2.blocking = keys['arrowdown'];
+
+      if (keys['enter'] && state.attackCooldown2 === 0) {
+        state.player2.attacking = true;
+        state.attackCooldown2 = 30;
+        p2ArmL.position.z = 0.5;
+        setTimeout(() => {
+          state.player2.attacking = false;
+          p2ArmL.position.z = 0;
+        }, 200);
+
+        if (checkCollision(state.player1, state.player2) && !state.player1.blocking) {
+          setPlayer1HP(prev => Math.max(0, prev - 10));
+        }
+      }
+
+      // 중력 및 위치 업데이트
+      for (let player of ['player1', 'player2']) {
+        state[player].vy -= 0.02;
+        state[player].x += state[player].vx;
+        state[player].y += state[player].vy;
+
+        if (state[player].y <= 0) {
+          state[player].y = 0;
+          state[player].vy = 0;
+          state[player].onGround = true;
+        }
+
+        state[player].x = Math.max(-8, Math.min(8, state[player].x));
+      }
+
+      p1Group.position.x = state.player1.x;
+      p1Group.position.y = state.player1.y;
+      p2Group.position.x = state.player2.x;
+      p2Group.position.y = state.player2.y;
+
+      // 플레이어가 서로를 바라보도록
+      p1Group.lookAt(p2Group.position);
+      p2Group.lookAt(p1Group.position);
+
+      // 파티클 애니메이션
+      particlesMesh.rotation.y += 0.001;
+
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    const handleResize = () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('resize', handleResize);
+      cancelAnimationFrame(animationId);
+      containerRef.current?.removeChild(renderer.domElement);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (player1HP <= 0 && !winner) {
+      setWinner('플레이어 2');
+    } else if (player2HP <= 0 && !winner) {
+      setWinner('플레이어 1');
+    }
+  }, [player1HP, player2HP, winner]);
+
+  const handleReset = () => {
+    setPlayer1HP(100);
+    setPlayer2HP(100);
+    setWinner(null);
+    gameStateRef.current.player1 = { x: -3, y: 0, vx: 0, vy: 0, onGround: true, attacking: false, blocking: false };
+    gameStateRef.current.player2 = { x: 3, y: 0, vx: 0, vy: 0, onGround: true, attacking: false, blocking: false };
+  };
+
+  return (
+    <div className="relative w-full h-screen bg-gray-900 overflow-hidden">
+      <div ref={containerRef} className="absolute inset-0" />
+      
+      {/* UI 오버레이 */}
+      <div className="absolute top-0 left-0 right-0 p-6 z-10 pointer-events-none">
+        <div className="max-w-6xl mx-auto flex justify-between items-start">
+          {/* 플레이어 1 체력 */}
+          <div className="bg-black bg-opacity-70 rounded-lg p-4 backdrop-blur-sm">
+            <div className="text-red-400 font-bold mb-2 text-xl">플레이어 1</div>
+            <div className="w-64 h-8 bg-gray-800 rounded-full overflow-hidden border-2 border-red-500">
+              <div 
+                className="h-full bg-gradient-to-r from-red-600 to-red-400 transition-all duration-300"
+                style={{ width: `${player1HP}%` }}
+              />
+            </div>
+            <div className="text-white text-sm mt-1">{player1HP} HP</div>
+          </div>
+
+          {/* 플레이어 2 체력 */}
+          <div className="bg-black bg-opacity-70 rounded-lg p-4 backdrop-blur-sm">
+            <div className="text-cyan-400 font-bold mb-2 text-xl text-right">플레이어 2</div>
+            <div className="w-64 h-8 bg-gray-800 rounded-full overflow-hidden border-2 border-cyan-500">
+              <div 
+                className="h-full bg-gradient-to-r from-cyan-400 to-cyan-600 transition-all duration-300 ml-auto"
+                style={{ width: `${player2HP}%` }}
+              />
+            </div>
+            <div className="text-white text-sm mt-1 text-right">{player2HP} HP</div>
+          </div>
+        </div>
+      </div>
+
+      {/* 조작법 */}
+      <div className="absolute bottom-6 left-6 bg-black bg-opacity-70 rounded-lg p-4 backdrop-blur-sm z-10 pointer-events-none text-white text-sm">
+        <div className="font-bold mb-2 text-red-400">플레이어 1 (빨강)</div>
+        <div>이동: WASD</div>
+        <div>공격: F</div>
+        <div>방어: S (아래)</div>
+        <div className="font-bold mt-3 mb-2 text-cyan-400">플레이어 2 (파랑)</div>
+        <div>이동: 방향키</div>
+        <div>공격: Enter</div>
+        <div>방어: ↓ (아래)</div>
+      </div>
+
+      {/* 승자 표시 */}
+      {winner && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black bg-opacity-80 z-20 pointer-events-auto">
+          <div className="text-center">
+            <div className="text-6xl font-bold text-yellow-400 mb-4 animate-pulse">
+              {winner} 승리!
+            </div>
+            <button
+              onClick={handleReset}
+              className="px-8 py-3 bg-gradient-to-r from-purple-600 to-pink-600 text-white font-bold rounded-lg hover:from-purple-700 hover:to-pink-700 transition-all transform hover:scale-105"
+            >
+              다시 시작
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default FightingGame;
